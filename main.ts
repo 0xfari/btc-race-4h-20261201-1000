@@ -27,9 +27,11 @@
 // 4 h blocks: mean +$1.61, worst -$6.85, 22 trades in every block, max
 // block DD 1.75%. The trade count is scheduled, not signalled, so it does
 // not depend on prices: a flat or falling race window still gets its 20+
-// trades. A rejected order is retried on the next bar (entry) or leaves
-// the pair to the next scheduled one, and 22 trades still clear the bar
-// if a whole pair is lost.
+// trades. A rejected order clears pending on the next batch: an entry
+// buy is retried on the next bar, a rejected sell drops that pair (the
+// next scheduled sell can still fire), and a rejected buy-back is retried
+// on the next bar while buyPending stays set. 22 trades still clear the
+// bar if a whole pair is lost.
 //
 // Scheduling keys off bars seen (closes.length), not the batch sequence,
 // so the bot behaves identically whether or not minutes are missing from
@@ -60,11 +62,16 @@ await runBars({
   onBatch(state: BarsState, batch: { seq: number; bars: Bar[]; fills: { status: string; client_id: string; side: string }[] }) {
     // Match fills to the order sent on the previous bar (at most one order
     // per reply, so a filled non-flatten fill can only be that order).
-    // A rejected fill leaves pending set: the entry retries next bar, and a
-    // missed sell simply drops that pair to the next scheduled one.
+    // A rejected fill clears pending: a rejected sell drops that pair (the
+    // next scheduled sell can still fire), a rejected buy-back retries
+    // next bar while buyPending stays set, and a rejected entry buy
+    // retries as it does now. Without this a rejected sell would leave
+    // pending set forever and brick every later pair.
     for (const f of batch.fills) {
-      if (f.status !== 'filled' || f.client_id.startsWith('_')) continue;
+      if (f.client_id.startsWith('_')) continue;
       if (pending === null || f.side !== pending.side) continue;
+      if (f.status === 'rejected') { pending = null; continue; }
+      if (f.status !== 'filled') continue;
       if (pending.kind === 'entry') entryFilled++;
       else if (pending.kind === 'sell') buyPending = true;
       else if (pending.kind === 'buy') buyPending = false;
