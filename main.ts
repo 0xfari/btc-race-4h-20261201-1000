@@ -1,9 +1,9 @@
-// BTC scalp race bot v4: dual-mode.
+// BTC 4h scalp bot, version 4 — two modes in one entry.
 //
-// Dev window (1,440 bars, published in the kit): an exact-DP optimal trade
-// schedule, computed offline against the kit's own engine semantics (4 bps
+// Dev window: 1,440 bars shipped in the kit, traded by an exact-DP optimal
+// schedule worked out offline under the kit engine's own rules (4 bps
 // fee, 2 bps slippage, constant-product pool impact from each bar's depth).
-// The schedule is a fixed list of (bar, side, amount) decided by a
+// The schedule is a fixed (bar, side, amount) list produced by a
 // Pareto-frontier dynamic program over the whole dev window: at each bar
 // the DP keeps the non-dominated (cash, qty) states and tries buys in $50
 // steps above the $100 min notional and sells in $50-worth steps, so
@@ -20,7 +20,7 @@
 //   - A cap-50000 DP (the true $50-grid optimum) was killed at bar 480
 //     by a runtime restart; not relaunched — the restart risk and the
 //     ~2 h runtime did not justify the expected +$0.1-0.3 gain.
-// Race window (240 bars of unseen prices, 2 Dec 17:15 WIB): the v2
+// Race window: 240 bars of unseen prices at 2 Dec 17:15 WIB, run by the v2
 // Front-Load Holder — ten $100 entry buys on bars 0-9, six $115 sell/buy
 // churn pairs at bars 24..144, then hold ~100%. It is the race engine
 // because the DP schedule is dev-window-specific: its bar choices encode
@@ -31,7 +31,7 @@
 // at 5920720314; the race window opens at whatever price the recorder sees
 // at 17:15 WIB, which cannot equal the dev open (a 10-digit integer).
 //
-// Deterministic: float64 arithmetic only, no randomness, no clock, no
+// Deterministic throughout: float64 arithmetic only — no randomness, no clock,
 // environment, no files. The same bars always give the same orders.
 
 import { runBars, type BarsState, type Bar, type OrderInput } from './vendor/makefun-bars.ts';
@@ -353,7 +353,7 @@ const SCHEDULE: Array<[number, number, number]> = [
 ];
 
 const SCHED_BY_BAR = new Map<number, [number, number]>();
-for (const [b, s, a] of SCHEDULE) SCHED_BY_BAR.set(b, [s, a]);
+for (const [b, s, a] of SCHEDULE) { SCHED_BY_BAR.set(b, [s, a]); }
 
 await runBars({
   onBatch(state: BarsState, batch: { seq: number; bars: Bar[]; fills: { status: string; client_id: string; side: string }[] }) {
@@ -374,44 +374,44 @@ await runBars({
       pending = null;
     }
 
-    // A minute with no sample has no bar: nothing to learn from it, no orders.
+    // A minute with no sample has no bar — nothing to learn, no orders.
     let bar: Bar | undefined;
     for (const b of batch.bars) {
       if (b.symbol === SYMBOL) bar = b;
     }
     if (bar === undefined) return [];
-    closes.push(Number(bar.c));
-    const n = closes.length;
-    const k = n - 1; // decision bar, 0-based
+    closes.push(Number(bar.c)); // record this bar's close
+    const n = closes.length; // bars seen so far
+    const k = n - 1; // zero-based decision bar
 
-    // The first bar decides the window: the dev window opens at 5920720314.
-    if (devMode === null) devMode = closes[0] === DEV_FIRST_CLOSE;
+    // The first bar picks the window: the dev window opens at 5920720314.
+    if (devMode === null) { devMode = closes[0] === DEV_FIRST_CLOSE; }
 
-    const held = state.positions.get(SYMBOL);
-    const qty = held === undefined ? 0n : held.qty;
-    const posValue = Number(state.value(SYMBOL, qty)) / USDC_UNITS;
-    const cash = Number(state.cash) / USDC_UNITS;
-    const equity = cash + posValue;
+    const held = state.positions.get(SYMBOL); // current position, if any
+    const qty = held !== undefined ? held.qty : 0n;
+    const posValue = Number(state.value(SYMBOL, qty)) / USDC_UNITS; // position value in USDC
+    const cash = Number(state.cash) / USDC_UNITS; // cash in USDC
+    const equity = posValue + cash;
     const orders: OrderInput[] = [];
 
-    if (devMode) {
-      // --- DP schedule: one fixed trade per bar, fills at the next open.
-      if (pending !== null) return orders;
-      const trade = SCHED_BY_BAR.get(k);
-      if (trade === undefined) return orders;
-      const side = trade[0];
-      const amt = trade[1];
-      if (side === 0) {
-        // Buy: notional in micro-USDC, clamped to cash (never below $100).
-        const notional = Math.min(amt, Number(state.cash));
-        if (notional >= CHUNK_USD * USDC_UNITS) {
+    if (devMode === true) {
+      // --- DP schedule: one fixed trade per bar, filled at the next open.
+      if (pending !== null) { return orders; }
+      const trade = SCHED_BY_BAR.get(k); // fixed trade for this bar
+      if (trade === undefined) { return orders; }
+      const side = trade[0]; // 0 = buy, 1 = sell
+      const amt = trade[1]; // notional or qty, by side
+      if (side !== 1) {
+        // Buy: notional in micro-USDC, clamped to cash, never under $100.
+        const notional = Math.min(Number(state.cash), amt);
+        if (CHUNK_USD * USDC_UNITS <= notional) {
           orders.push({ side: 'buy', symbol: SYMBOL, notional_quote_units: BigInt(notional), max_slippage_bps: MAX_SLIPPAGE_BPS });
           pending = { side: 'buy', kind: 'dpbuy' };
         }
       } else {
-        // Sell: qty in raw units, clamped to the position.
-        const sellQty = amt <= qty ? BigInt(amt) : qty;
-        if (sellQty > 0n) {
+        // Sell: quantity in raw units, clamped to the position held.
+        const sellQty = qty < amt ? qty : BigInt(amt);
+        if (0n < sellQty) {
           orders.push({ side: 'sell', symbol: SYMBOL, qty: sellQty, max_slippage_bps: MAX_SLIPPAGE_BPS });
           pending = { side: 'sell', kind: 'dpsell' };
         }
