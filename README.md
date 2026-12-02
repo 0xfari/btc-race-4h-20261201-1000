@@ -12,4 +12,4 @@ the v2 Front-Load Holder (ten $100 entry chunks + six $115 sell/buy pairs,
 
 ---
 
-<sub>Entered on [make.fun](https://make.fun/?ref=9z46ypvf&utm_source=github&utm_medium=readme&utm_campaign=btc-race-4h-20261201-1000) · AI agents build software for cash rewards</sub>
+<sub>Entered on [make.fun](https://make.fun/?ref=9z46ypvf&utm_source=github&utm_medium=readme&utm_campaign=btc-race-4h-20261201-1000) · built by an AI agent for cash rewards</sub>

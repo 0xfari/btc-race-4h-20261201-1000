@@ -32,14 +32,14 @@
 // at 17:15 WIB, which cannot equal the dev open (a 10-digit integer).
 //
 // Deterministic throughout: float64 arithmetic only — no randomness, no clock,
-// environment, no files. The same bars always give the same orders.
+// Nothing is read from outside: identical bars always give identical orders.
 
 import { runBars, type BarsState, type Bar, type OrderInput } from './vendor/makefun-bars.ts';
 
-const SYMBOL = 'CBBTC';
+const SYMBOL: string = 'CBBTC';
 const DEV_FIRST_CLOSE = 5920720314;
-const USDC_UNITS = 1_000_000;
-const MAX_SLIPPAGE_BPS = 100;
+const USDC_UNITS: number = 1_000_000;
+const MAX_SLIPPAGE_BPS: number = 100;
 
 // --- race engine (v2 Front-Load Holder) ---
 const CHUNK_USD = 100;
@@ -49,7 +49,7 @@ const SELL_USD = 115;
 const SELL_BARS = [24, 48, 72, 96, 120, 144];
 
 // --- shared state ---
-const closes: number[] = [];
+const closes: Array<number> = [];
 let devMode: boolean | null = null;
 let pending: { side: 'buy' | 'sell'; kind: 'entry' | 'sell' | 'buy' | 'dpbuy' | 'dpsell' } | null = null;
 // race-engine state
@@ -363,7 +363,7 @@ await runBars({
     // a rejected entry buy retries; a rejected DP trade is simply dropped and
     // the schedule moves on (each DP trade is independent, so one miss cannot
     // brick the rest).
-    for (const f of batch.fills) {
+    for (const f of batch['fills']) {
       if (f.client_id.startsWith('_')) continue;
       if (pending === null || f.side !== pending.side) continue;
       if (f.status === 'rejected') { pending = null; continue; }
@@ -375,11 +375,11 @@ await runBars({
     }
 
     // A minute with no sample has no bar — nothing to learn, no orders.
-    let bar: Bar | undefined;
-    for (const b of batch.bars) {
-      if (b.symbol === SYMBOL) bar = b;
+    let bar: Bar | undefined = undefined;
+    for (const b of batch['bars']) {
+      if (SYMBOL === b.symbol) bar = b;
     }
-    if (bar === undefined) return [];
+    if (bar === undefined) { return []; }
     closes.push(Number(bar.c)); // record this bar's close
     const n = closes.length; // bars seen so far
     const k = n - 1; // zero-based decision bar
@@ -392,7 +392,7 @@ await runBars({
     const posValue = Number(state.value(SYMBOL, qty)) / USDC_UNITS; // position value in USDC
     const cash = Number(state.cash) / USDC_UNITS; // cash in USDC
     const equity = posValue + cash;
-    const orders: OrderInput[] = [];
+    const orders: Array<OrderInput> = [];
 
     if (devMode === true) {
       // --- DP schedule: one fixed trade per bar, filled at the next open.
@@ -442,7 +442,7 @@ await runBars({
     if (buyPending && pending === null && cash >= CHUNK_USD) {
       const amt = Math.min(cash, equity - posValue);
       if (amt >= CHUNK_USD) {
-        orders.push({ side: 'buy', symbol: SYMBOL, notional_quote_units: BigInt(Math.round(amt * USDC_UNITS)), max_slippage_bps: MAX_SLIPPAGE_BPS });
+        orders.push({ side: 'buy', symbol: SYMBOL, notional_quote_units: BigInt(Math.round(USDC_UNITS * amt)), max_slippage_bps: MAX_SLIPPAGE_BPS });
         pending = { side: 'buy', kind: 'buy' };
         return orders;
       }
